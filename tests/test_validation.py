@@ -1,4 +1,4 @@
-"""The pipeline must reproduce the numbers published in the paper (needs raw_dir; skipped without it)."""
+"""The pipeline must reproduce the numbers published in the paper (needs sources_dir; skipped without it)."""
 import json
 
 import pytest
@@ -11,11 +11,11 @@ pytestmark = pytest.mark.skipif(not CFG.exists(), reason="config/config.local.js
 
 @pytest.fixture(scope="module")
 def data():
-    raw_dir = __import__("pathlib").Path(json.loads(CFG.read_text())["raw_dir"])
-    aulinor = config.aulinor_dir(raw_dir)
+    sources_dir = __import__("pathlib").Path(json.loads(CFG.read_text())["sources_dir"])
+    aulinor = config.aulinor_dir(sources_dir)
     lc = landcover.load_landcover(aulinor)
     bnd = landcover.load_boundaries(aulinor)
-    pop = population.fetch(raw_dir, sorted(bnd["nm_mun"]))
+    pop = population.fetch(sources_dir, sorted(bnd["nm_mun"]))
     return aulinor, lc, pop
 
 

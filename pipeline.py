@@ -5,7 +5,7 @@
     python pipeline.py --only figures docs   # redraw figures and copy the README ones
     python pipeline.py --refresh-population  # download the IBGE population again
 
-Inputs come from raw_dir and outputs go to data_dir, both set in config/config.local.json.
+Inputs come from sources_dir and outputs go to outputs_dir, both set in config/config.local.json.
 """
 import argparse
 import shutil
@@ -21,8 +21,8 @@ from coastal import config, figures, landcover, metrics, population, style  # no
 README_FIGURES = ["urban_timeline", "map_urban_expansion", "urban_growth", "land_replaced", "landcover_change", "map_landcover"]
 
 
-def run_tables(raw_dir, data_dir, aulinor, refresh):
-    t = data_dir / "tables"
+def run_tables(sources_dir, outputs_dir, aulinor, refresh):
+    t = outputs_dir / "tables"
     lc = landcover.load_landcover(aulinor)
     bnd = landcover.load_boundaries(aulinor)
     print(f"land cover: {len(lc)} polygons, {lc['ano'].nunique()} years, {lc['nm_mun'].nunique()} municipalities")
@@ -37,13 +37,13 @@ def run_tables(raw_dir, data_dir, aulinor, refresh):
     replaced.round(4).to_csv(t / "land_replaced_by_urban.csv", index=False)
     metrics.replaced_shares(replaced).round(3).to_csv(t / "land_replaced_shares.csv", index=False)
 
-    pop = population.fetch(raw_dir, sorted(bnd["nm_mun"]), refresh=refresh)
+    pop = population.fetch(sources_dir, sorted(bnd["nm_mun"]), refresh=refresh)
     pop.to_csv(t / "population_census.csv", index=False)
     pop_growth = metrics.population_growth(pop)
     pop_growth.round(3).to_csv(t / "population_growth.csv", index=False)
 
     exp = metrics.urban_expansion(lc)
-    out = data_dir / "spatial" / "aulinor_urban_expansion.gpkg"
+    out = outputs_dir / "spatial" / "aulinor_urban_expansion.gpkg"
     out.unlink(missing_ok=True)
     for layer, geom in exp.items():
         gpd.GeoDataFrame(geometry=geom).to_file(out, layer=layer, driver="GPKG")
@@ -60,10 +60,10 @@ def run_tables(raw_dir, data_dir, aulinor, refresh):
     return val["ok"].all()
 
 
-def run_figures(data_dir, aulinor):
+def run_figures(outputs_dir, aulinor):
     style.setup()
-    f = data_dir / "figures"
-    t = data_dir / "tables"
+    f = outputs_dir / "figures"
+    t = outputs_dir / "tables"
     lc = landcover.load_landcover(aulinor)
     bnd = landcover.load_boundaries(aulinor)
     growth = metrics.urban_growth(lc)
@@ -81,11 +81,11 @@ def run_figures(data_dir, aulinor):
     print(f"figures written to {f}")
 
 
-def run_docs(data_dir):
+def run_docs(outputs_dir):
     dest = Path(__file__).parent / "docs" / "img"
     dest.mkdir(parents=True, exist_ok=True)
     for name in README_FIGURES:
-        shutil.copy(data_dir / "figures" / f"{name}.png", dest / f"{name}.png")
+        shutil.copy(outputs_dir / "figures" / f"{name}.png", dest / f"{name}.png")
     print(f"copied {len(README_FIGURES)} figures to {dest}")
 
 
@@ -96,15 +96,15 @@ def main():
     args = p.parse_args()
     steps = args.only or ["tables", "figures", "docs"]
 
-    raw_dir, data_dir = config.load()
-    aulinor = config.aulinor_dir(raw_dir)
+    sources_dir, outputs_dir = config.load()
+    aulinor = config.aulinor_dir(sources_dir)
     ok = True
     if "tables" in steps:
-        ok = run_tables(raw_dir, data_dir, aulinor, args.refresh_population)
+        ok = run_tables(sources_dir, outputs_dir, aulinor, args.refresh_population)
     if "figures" in steps:
-        run_figures(data_dir, aulinor)
+        run_figures(outputs_dir, aulinor)
     if "docs" in steps:
-        run_docs(data_dir)
+        run_docs(outputs_dir)
     if not ok:
         sys.exit("validation failed: computed values differ from the published ones (see tables/validation.csv)")
 

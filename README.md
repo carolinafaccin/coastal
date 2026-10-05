@@ -52,7 +52,7 @@ flowchart LR
 ```bash
 python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-cp config/config.local.json.example config/config.local.json # set raw_dir and data_dir
+cp config/config.local.json.example config/config.local.json # set sources_dir and outputs_dir
 python pipeline.py                               # tables + spatial + figures + README images
 python pipeline.py --only figures docs           # redraw figures only
 pytest                                           # unit tests + validation against the paper
@@ -62,10 +62,10 @@ pytest                                           # unit tests + validation again
 
 | Key | Purpose |
 |---|---|
-| `raw_dir` | Shared raw-data catalog. Reads the AULINOR polygons from `_projetos/aulinor/` and saves the IBGE download under `ibge/censo/populacao_municipal_sidra/t0/` |
-| `data_dir` | This project's outputs: `tables/`, `spatial/`, `figures/` |
+| `sources_dir` | Shared raw-data catalog. Reads the AULINOR polygons from `_projetos/aulinor/` and saves the IBGE download under `ibge/censo/populacao_municipal_sidra/t0/` |
+| `outputs_dir` | This project's outputs: `tables/`, `spatial/`, `figures/` |
 
-## Outputs (`data_dir`)
+## Outputs (`outputs_dir`)
 
 | File | Content |
 |---|---|

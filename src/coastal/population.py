@@ -1,6 +1,6 @@
 """Census population by municipality (IBGE, SIDRA API).
 
-Raw responses are saved in raw_dir under ibge/censo/populacao_municipal_sidra/t0/
+Raw responses are saved in sources_dir under ibge/censo/populacao_municipal_sidra/t0/
 (with a download manifest in _docs/) and re-used on later runs.
 """
 import json
@@ -32,10 +32,10 @@ def municipality_codes(names):
     return {n: by_name[_norm(n)] for n in names}
 
 
-def fetch(raw_dir, names, refresh=False):
-    """Download (or read from raw_dir) the SIDRA responses; return the tidy table."""
-    t0 = raw_dir / PRODUCT / "t0"
-    docs = raw_dir / PRODUCT / "_docs"
+def fetch(sources_dir, names, refresh=False):
+    """Download (or read from sources_dir) the SIDRA responses; return the tidy table."""
+    t0 = sources_dir / PRODUCT / "t0"
+    docs = sources_dir / PRODUCT / "_docs"
     t0.mkdir(parents=True, exist_ok=True)
     docs.mkdir(parents=True, exist_ok=True)
     codes = municipality_codes(names)

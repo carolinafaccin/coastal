@@ -1,0 +1,16 @@
+{
+  "conjuntos": {
+    "base": {
+      "padrao": true,
+      "ler": [
+        "sources/_projetos/aulinor",
+        "sources/ibge/censo/populacao_municipal_sidra",
+        "outputs/coastal"
+      ],
+      "escrever": [
+        "outputs/coastal",
+        "sources/ibge/censo/populacao_municipal_sidra"
+      ]
+    }
+  }
+}

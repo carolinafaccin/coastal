@@ -52,3 +52,18 @@ def test_categories():
     assert national.category(32) == "Salt flat (apicum)"
     assert national.category(12) == "Other cover"
     assert national.category(27) == "Unobserved"
+
+
+def test_validate_aulinor_flags_drift():
+    check = pd.DataFrame([
+        ("AULINOR", "urban area 1985 (km²)", 112.0, 112.03, 112.1),
+        ("AULINOR", "urban growth (%)", 60.0, 60.37, 38.4),
+        ("Osório", "urban area 1985 (km²)", None, 9.69, 10.8),
+    ], columns=["area", "measure", "paper", "polygons", "rasters"])
+    v = national.validate_aulinor(check)
+    assert len(v) == 2  # only rows with a published value
+    assert v["ok"].tolist() == [True, False]
+
+
+def test_operational_areas_are_not_municipalities():
+    assert "4300002" in national.OPERATIONAL_AREAS  # Lagoa dos Patos, in the IBGE list of 280 rows

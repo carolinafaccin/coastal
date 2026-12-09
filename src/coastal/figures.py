@@ -217,7 +217,11 @@ def map_urban_expansion(lc, bnd, expansion, out):
 
 # ---- National mode -------------------------------------------------------------------------
 
-NATIONAL_SOURCE = "Source: MapBiomas Collection 10, IBGE municipal mesh 2024; own calculations."
+def national_source(collection):
+    return f"Source: MapBiomas Collection {collection}, IBGE municipal mesh 2024; own calculations."
+
+
+NATIONAL_SOURCE = national_source(9)
 # 1985 cover of the new urban area, fixed order: coastal ecosystems, then the rest
 COVER = {name: color for name, (_, color) in COASTAL.items()}
 COVER[OTHER_COVER[0]] = OTHER_COVER[1]
@@ -235,7 +239,7 @@ def _cover_legend(fig, y, ncol=6, coastal_only=False):
                handlelength=1.1, handleheight=1.1, columnspacing=1.4)
 
 
-def national_top(summary, out, start=1985, end=2023, n=20):
+def national_top(summary, out, start=1985, end=2023, n=20, source=NATIONAL_SOURCE):
     """Municipalities with the most coastal ecosystem turned into urban land, km² by ecosystem."""
     d = summary[summary["coastal"]].nlargest(n, "coastal_ecosystems_km2").iloc[::-1]
     cols = {k: v for k, v in _cover_cols().items() if k in COASTAL}
@@ -261,7 +265,7 @@ def national_top(summary, out, start=1985, end=2023, n=20):
     style.header(fig, "Where cities grew over coastal ecosystems",
                  f"The {n} municipalities facing the sea that built the most over beach, dune, restinga, mangrove,\n"
                  f"salt flat or wetland, {start}–{end}. Right: share of all their new urban area.")
-    style.footer(fig, NATIONAL_SOURCE)
+    style.footer(fig, source)
     style.save(fig, out)
 
 
@@ -277,7 +281,7 @@ def _spread(ys, gap):
     return out
 
 
-def national_map(summary, muns, states, out, start=1985, end=2023, n_labels=10):
+def national_map(summary, muns, states, out, start=1985, end=2023, n_labels=10, source=NATIONAL_SOURCE):
     """Coastal municipalities as points: size = km² of coastal ecosystem built over, color = its share."""
     crs = 5880
     d = summary[summary["coastal"] & (summary["new_urban_km2"] > 0)].copy()
@@ -320,11 +324,11 @@ def national_map(summary, muns, states, out, start=1985, end=2023, n_labels=10):
     style.header(fig, "Cities over coastal ecosystems",
                  f"{n} municipalities facing the sea, {start}–{end}: beach, dune, restinga, mangrove,\n"
                  "salt flat and wetland that became urban land. Ten largest labeled.")
-    style.footer(fig, NATIONAL_SOURCE)
+    style.footer(fig, source)
     style.save(fig, out)
 
 
-def national_states(by_state, out, start=1985, end=2023):
+def national_states(by_state, out, start=1985, end=2023, source=NATIONAL_SOURCE):
     """Share of the new urban area that was a coastal ecosystem in the start year, by coastal state."""
     from .national import STATES_N_TO_S
     cols = {k: v for k, v in _cover_cols().items() if k in COASTAL}
@@ -350,7 +354,8 @@ def national_states(by_state, out, start=1985, end=2023):
     ax.set_yticklabels([n for n, _ in rows], fontsize=9)
     ax.get_yticklabels()[0].set_fontweight("semibold")
     ax.tick_params(axis="y", length=0)
-    ax.set_xlim(0, max(right) * 1.3)
+    ax.set_xlim(0, max(right) * 1.2)
+    ax.set_xticks([t for t in range(0, 101, 20) if t <= max(right) * 1.2])
     ax.set_ylim(min(ys) - 0.6, max(ys) + 0.6)
     ax.xaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
     ax.set_xlabel(f"Share of the new urban area, {start}–{end}, that was a coastal ecosystem in {start}")
@@ -359,5 +364,132 @@ def national_states(by_state, out, start=1985, end=2023):
     style.header(fig, "How much of the new coastal urban land was ecosystem",
                  f"Municipalities facing the sea, by state from north to south. The rest of the new urban area was\n"
                  f"farmland, pasture, forest or other cover in {start} (land not observed by the satellite excluded).")
-    style.footer(fig, NATIONAL_SOURCE)
+    style.footer(fig, source)
+    style.save(fig, out)
+
+
+# Stretches of the coast for the regional zooms, north to south
+REGIONS = {"North: Amapá to Maranhão": ["AP", "PA", "MA"],
+           "Northeast: Piauí to Rio Grande do Norte": ["PI", "CE", "RN"],
+           "Northeast: Paraíba to Bahia": ["PB", "PE", "AL", "SE", "BA"],
+           "Southeast: Espírito Santo to São Paulo": ["ES", "RJ", "SP"],
+           "South: Paraná to Rio Grande do Sul": ["PR", "SC", "RS"]}
+MIN_NEW_KM2 = 0.5  # below this much new urban land, the share is not shown
+CRS_BR = 5880
+
+
+def _coastal_polygons(summary, muns):
+    """Coastal municipalities with their summary row, in a metric CRS, simplified for small maps."""
+    g = muns[muns["coastal"]][["cd_mun", "geometry"]].to_crs(CRS_BR)
+    g["geometry"] = g.geometry.simplify(300)
+    return g.merge(summary.drop(columns=["nm_regia"], errors="ignore"), on="cd_mun")
+
+
+def _frame(ax, geoms, near, pad=0.06, aspect=None, right=0.0):
+    """Zoom to `geoms`, leaving out parts far from `near` (Trindade in Vitória, Fernando de Noronha).
+
+    `right` widens the box to the east by that fraction, for labels."""
+    if near.geom_type == "MultiPolygon":  # the mainland part of the state
+        near = max(near.geoms, key=lambda g: g.area)
+    minx, miny, maxx, maxy = geoms.geometry.intersection(near.buffer(50_000)).total_bounds
+    maxx += (maxx - minx) * right
+    w, h = maxx - minx, maxy - miny
+    if aspect:  # widen the box to the panel's aspect ratio (height / width)
+        if h / w < aspect:
+            c = (miny + maxy) / 2
+            miny, maxy, h = c - w * aspect / 2, c + w * aspect / 2, w * aspect
+        else:
+            c = (minx + maxx) / 2
+            minx, maxx, w = c - h / aspect / 2, c + h / aspect / 2, h / aspect
+    ax.set_xlim(minx - w * pad, maxx + w * pad)
+    ax.set_ylim(miny - h * pad, maxy + h * pad)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    return maxx + w * pad
+
+
+def national_regions(summary, muns, states, out, start=1985, end=2023, n_labels=3, source=NATIONAL_SOURCE):
+    """Regional zooms: share of each municipality's new urban area that was a coastal ecosystem."""
+    g = _coastal_polygons(summary, muns)
+    g["bin"] = pd.cut(g["coastal_ecosystems_pct"].fillna(0), SHARE_BINS, right=False, labels=False)
+    small = g["new_urban_km2"] < MIN_NEW_KM2
+    st = states.to_crs(CRS_BR)
+    fig, axes = plt.subplots(2, 3, figsize=(12, 10.6))
+    fig.subplots_adjust(left=0.02, right=0.98, top=0.8, bottom=0.05, wspace=0.04, hspace=0.12)
+    halo = [pe.withStroke(linewidth=2.2, foreground="white")]
+    for ax, (title, ufs) in zip(axes.flat, REGIONS.items()):
+        d = g[g["sigla_uf"].isin(ufs)]
+        x_end = _frame(ax, d, st[st["sigla_uf"].isin(ufs)].union_all(), pad=0.05, aspect=1.0, right=0.6)
+        y0, y1 = ax.get_ylim()
+        x0 = ax.get_xlim()[0]
+        st.plot(ax=ax, color=style.LAND, edgecolor="white", linewidth=0.8)
+        if small.loc[d.index].any():
+            d[small.loc[d.index]].plot(ax=ax, color=style.GREY, edgecolor="white", linewidth=0.2)
+        big = d[~small.loc[d.index]]
+        big.plot(ax=ax, color=[style.SEQ[int(b)] for b in big["bin"]], edgecolor="white", linewidth=0.2)
+        # labels in a column on the east side, with leader lines
+        lab = d.nlargest(n_labels, "coastal_ecosystems_km2")
+        pts = lab.geometry.representative_point()
+        lab = lab.assign(px=pts.x, py=pts.y).sort_values("py", ascending=False)
+        col = x_end - (x_end - x0) * 0.36
+        ys = _spread(lab["py"].tolist(), (y1 - y0) * 0.09)
+        shift = max(0, y0 + (y1 - y0) * 0.05 - ys[-1])
+        for r, yl in zip(lab.itertuples(), ys):
+            yl += shift
+            ax.plot([r.px, col - (x_end - x0) * 0.01], [r.py, yl], color=style.MUTED, lw=0.5)
+            ax.text(col, yl, f"{r.nm_mun} ({r.sigla_uf})\n{r.coastal_ecosystems_km2:.1f} km², "
+                    f"{r.coastal_ecosystems_pct:.0f}% of {r.new_urban_km2:.0f}", fontsize=7.5, color=style.INK,
+                    va="center", path_effects=halo)
+        ax.set_title(title, loc="left", fontsize=9.5, fontweight="semibold", color=style.INK)
+    leg_ax = axes.flat[-1]
+    leg_ax.axis("off")
+    handles = [Patch(facecolor=c, edgecolor="none", label=l) for c, l in zip(style.SEQ, SHARE_LABELS)]
+    handles.append(Patch(facecolor=style.GREY, edgecolor="none", label=f"less than {MIN_NEW_KM2:g} km² of new urban land"))
+    leg_ax.legend(handles=handles, loc="center left", title=f"Share of the new urban area,\n{start}–{end}, that was a\n"
+                  f"coastal ecosystem in {start}", fontsize=8.5, title_fontsize=8.5, alignment="left",
+                  handlelength=1.1, handleheight=1.1, frameon=False)
+    style.header(fig, "Where the new urban land was a coastal ecosystem",
+                 f"Municipalities facing the sea, {start}–{end}: share of the new urban area that was beach, dune,\n"
+                 f"restinga, mangrove, salt flat or wetland. Labeled: the {n_labels} with the most km² of it in each\n"
+                 "stretch, with that area and its share of their new urban area (km²).")
+    style.footer(fig, source)
+    style.save(fig, out)
+
+
+def national_states_maps(summary, muns, states, out, start=1985, end=2023, min_km2=0.1, source=NATIONAL_SOURCE):
+    """Small multiples by state: the coastal ecosystem that made up most of each municipality's new urban land."""
+    from .national import SLUG, STATES_N_TO_S
+    g = _coastal_polygons(summary, muns)
+    eco = [f"{SLUG[n]}_km2" for n in COASTAL]
+    g["main"] = g[eco].idxmax(axis=1).map({f"{SLUG[n]}_km2": n for n in COASTAL})
+    g.loc[g["coastal_ecosystems_km2"] < min_km2, "main"] = None
+    st = states.to_crs(CRS_BR).set_index("sigla_uf")
+    by_uf = g.groupby("sigla_uf")[["coastal_ecosystems_km2", "new_urban_km2", "unobserved_km2"]].sum()
+    fig, axes = plt.subplots(3, 6, figsize=(12.5, 9.2))
+    fig.subplots_adjust(left=0.02, right=0.98, top=0.77, bottom=0.11, wspace=0.05, hspace=0.25)
+    for ax, uf in zip(axes.flat, STATES_N_TO_S):
+        d = g[g["sigla_uf"] == uf]
+        _frame(ax, d, st.loc[uf].geometry, pad=0.08, aspect=1.25)
+        st.loc[[uf]].plot(ax=ax, color=style.LAND, edgecolor="none")
+        none = d[d["main"].isna()]
+        if len(none):
+            none.plot(ax=ax, color=style.GREY, edgecolor="white", linewidth=0.2)
+        some = d[d["main"].notna()]
+        if len(some):
+            some.plot(ax=ax, color=[COVER[m] for m in some["main"]], edgecolor="white", linewidth=0.2)
+        r = by_uf.loc[uf]
+        pct = r["coastal_ecosystems_km2"] / (r["new_urban_km2"] - r["unobserved_km2"]) * 100
+        ax.set_title(f"{uf}  {r['coastal_ecosystems_km2']:.0f} km² · {pct:.0f}%", loc="left", fontsize=8.5,
+                     fontweight="semibold", color=style.INK)
+    for ax in axes.flat[len(STATES_N_TO_S):]:
+        ax.axis("off")
+    handles = [Patch(facecolor=COVER[n], edgecolor="none", label=n) for n in COASTAL]
+    handles.append(Patch(facecolor=style.GREY, edgecolor="none", label=f"less than {min_km2:g} km²"))
+    fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 0.045), ncol=6, fontsize=8.5,
+               handlelength=1.1, handleheight=1.1, columnspacing=1.4)
+    style.header(fig, "Which coastal ecosystem the cities grew over",
+                 f"Municipalities facing the sea by state, north to south, colored by the ecosystem that made up most of the\n"
+                 f"coastal ecosystem built over in {start}–{end}. Title: km² of coastal ecosystem that became urban and its share\n"
+                 f"of the state's new urban area. Each state at its own scale.")
+    style.footer(fig, source)
     style.save(fig, out)

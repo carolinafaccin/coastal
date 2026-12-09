@@ -20,8 +20,10 @@ FOCUS = ["Osório", "Tramandaí", "Imbé"]
 YEARS = [1985, 1990, 1995, 2000, 2005, 2010, 2015, 2020, 2023]
 
 # National mode: every municipality facing the sea (IBGE list), plus the AULINOR ones that do not
-# (for the comparison with the paper). Same period as the paper.
+# (for the comparison with the paper). Same period and MapBiomas collection as the paper: with
+# Collection 9 the rasters reproduce the paper's AULINOR numbers (see national.validate_aulinor).
 NATIONAL_START, NATIONAL_END = 1985, 2023
+NATIONAL_COLLECTION = 9
 
 
 def load():

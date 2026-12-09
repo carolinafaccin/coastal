@@ -2,12 +2,13 @@
 
 For each municipality, the MapBiomas land-cover transitions between two years (km² from each
 class in the start year to each class in the end year) are computed in Google Earth Engine from
-the Collection 10 annual maps (30 m), so nothing national has to be downloaded. The query result
-is cached in outputs_dir/cache/ and everything else (tables, the AULINOR check, figures) is
+the MapBiomas annual maps (30 m; Collection 9 by default, the one the paper used), so nothing
+national has to be downloaded. The query result is cached in outputs_dir/cache/ and everything else (tables, the AULINOR check, figures) is
 computed locally from it.
 
-Municipalities: the 280 that IBGE lists as facing the sea (municipios_defrontantes_com_o_mar,
-2024 municipal mesh), plus the AULINOR municipalities that do not face it, for the comparison
+Municipalities: the 279 that IBGE lists as facing the sea (municipios_defrontantes_com_o_mar,
+2024 municipal mesh; the list also carries the Lagoa dos Patos operational area, which is not a
+municipality and is left out), plus the AULINOR municipalities that do not face it, for the comparison
 with the paper. Pixel areas come from ee.Image.pixelArea() (true area on the ellipsoid), and
 pixels cut by a municipal boundary count in proportion to the part inside it.
 """
@@ -20,9 +21,15 @@ from .classes import COASTAL, OTHER_COVER, UNOBSERVED, URBAN
 
 GRASSLAND = 12
 
-ASSET = "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_coverage_v2"
-COLLECTION = "MapBiomas Collection 10"
+# Public MapBiomas land-cover assets in Earth Engine, one band per year (classification_<year>)
+ASSETS = {
+    9: "projects/mapbiomas-public/assets/brazil/lulc/collection9/mapbiomas_collection90_integration_v1",
+    10: "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_coverage_v2",
+}
 MESH = "ibge/malha_municipal/2024/t1"
+# Water bodies that the IBGE mesh carries as "operational areas", not municipalities; the list of
+# municipalities facing the sea includes the first one
+OPERATIONAL_AREAS = {"4300002": "Lagoa dos Patos", "4300001": "Lagoa Mirim"}
 
 # Aglomeração Urbana do Litoral Norte (RS), the paper's study area
 AULINOR = ["Arroio do Sal", "Balneário Pinhal", "Capão da Canoa", "Capivari do Sul", "Caraá", "Cidreira",
@@ -43,7 +50,7 @@ def municipalities(sources_dir):
     """Coastal municipalities (and the AULINOR ones) with their boundaries, in EPSG:4326."""
     d = sources_dir / MESH
     lst = pd.read_csv(d / "municipios_defrontantes_com_o_mar.csv", sep=";", dtype=str, encoding="utf-8")
-    coastal = set(lst.loc[lst.iloc[:, 1].str.lower() == "true", "cd_mun"])
+    coastal = set(lst.loc[lst.iloc[:, 1].str.lower() == "true", "cd_mun"]) - set(OPERATIONAL_AREAS)
     names = ", ".join(f"'{n}'" for n in AULINOR)
     codes = ", ".join(f"'{c}'" for c in sorted(coastal))
     g = gpd.read_file(d / "municipios.gpkg", columns=["cd_mun", "nm_mun", "sigla_uf", "nm_regia", "area_km2"],
@@ -57,7 +64,7 @@ def municipalities(sources_dir):
     return g.to_crs(4326).sort_values("cd_mun").reset_index(drop=True)
 
 
-def fetch_transitions(muns, project, start, end, cache, batch=10, refresh=False):
+def fetch_transitions(muns, project, start, end, cache, collection, batch=10, refresh=False):
     """km² from each class in `start` to each class in `end`, by municipality (long table).
 
     Queries Earth Engine in batches of `batch` municipalities and appends each batch to
@@ -79,14 +86,14 @@ def fetch_transitions(muns, project, start, end, cache, batch=10, refresh=False)
     from shapely.geometry import mapping
 
     ee.Initialize(project=project)
-    img = ee.Image(ASSET)
+    img = ee.Image(ASSETS[collection])
     proj = img.select(0).projection().getInfo()
     code = (img.select(f"classification_{start}").unmask(0).multiply(100)
             .add(img.select(f"classification_{end}").unmask(0))).toInt16().rename("code")
     stack = ee.Image.pixelArea().divide(1e6).rename("km2").addBands(code)
     reducer = ee.Reducer.sum().group(groupField=1, groupName="code")
     cache.parent.mkdir(parents=True, exist_ok=True)
-    print(f"Earth Engine: {len(todo)} municipalities, {start} -> {end}, {COLLECTION}")
+    print(f"Earth Engine: {len(todo)} municipalities, {start} -> {end}, MapBiomas Collection {collection}")
     for i in range(0, len(todo), batch):
         part = todo.iloc[i:i + batch]
         feats = [ee.Feature(ee.Geometry(mapping(geom.simplify(0.00005)), None, False), {"cd_mun": cd})
@@ -103,10 +110,13 @@ def fetch_transitions(muns, project, start, end, cache, batch=10, refresh=False)
         rows = [{"cd_mun": f["properties"]["cd_mun"], "class_start": int(grp["code"]) // 100,
                  "class_end": int(grp["code"]) % 100, "km2": grp["sum"]}
                 for f in res["features"] for grp in f["properties"].get("groups", [])]
+        # a municipality outside the map (Fernando de Noronha) gets an empty row, so it is not queried again
+        rows += [{"cd_mun": f["properties"]["cd_mun"], "class_start": 0, "class_end": 0, "km2": 0.0}
+                 for f in res["features"] if not f["properties"].get("groups")]
         pd.DataFrame(rows).to_csv(cache, mode="a", header=not cache.exists(), index=False, encoding="utf-8")
         print(f"  {min(i + batch, len(todo))}/{len(todo)}")
     (cache.with_suffix(".txt")).write_text(
-        f"{COLLECTION}, asset {ASSET}\nbands classification_{start} and classification_{end}\n"
+        f"MapBiomas Collection {collection}, asset {ASSETS[collection]}\nbands classification_{start} and classification_{end}\n"
         f"queried on {date.today().isoformat()} (coastal pipeline, national.fetch_transitions)\n", encoding="utf-8")
     return pd.read_csv(cache, dtype={"cd_mun": str}, encoding="utf-8")
 
@@ -162,6 +172,23 @@ PAPER = {"AULINOR": {"urban_1985": 112, "urban_2023": 180, "growth_pct": 60, "se
          "Imbé": {"growth_km2": 2.6, "growth_pct": 17.1, "sensitive_pct": 76}}
 # The paper's "beach, dune, restinga or wetland" groups: Wetland and grassland, Restinga, Beach and dune
 PAPER_SENSITIVE = [11, GRASSLAND, 49, 50, 23]
+
+
+# Tolerances of the raster reproduction of the paper (Collection 9): km² and percentage points
+TOLERANCE = {"urban_1985": 1.0, "urban_2023": 1.0, "growth_km2": 0.2, "growth_pct": 1.0, "sensitive_pct": 1.0}
+
+
+def validate_aulinor(check):
+    """Rows of `aulinor_check` with a published value, and whether the rasters match it."""
+    keys = {f"urban area {y} (km²)": f"urban_{y}" for y in (1985, 2023)}
+    keys.update({"urban growth (km²)": "growth_km2", "urban growth (%)": "growth_pct",
+                 "new urban area on beach, dune, restinga, wetland or grassland (%)": "sensitive_pct"})
+    v = check[check["paper"].notna()].copy()
+    v["tolerance"] = v["measure"].map(keys).map(TOLERANCE)
+    # the paper rounds: compare with the polygon value when it has more digits
+    ref = v["polygons"].where(v["polygons"].notna(), v["paper"])
+    v["ok"] = (v["rasters"] - ref).abs() <= v["tolerance"]
+    return v[["area", "measure", "paper", "polygons", "rasters", "tolerance", "ok"]]
 
 
 def aulinor_check(trans, muns, start, end, polygons_dir=None):

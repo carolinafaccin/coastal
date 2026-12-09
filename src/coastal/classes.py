@@ -42,9 +42,9 @@ GROUPS = {
 SENSITIVE = ["Wetland and grassland", "Restinga", "Beach and dune"]
 
 
-# ---- National mode (MapBiomas Collection 10 rasters, all coastal municipalities) ----
+# ---- National mode (MapBiomas Collection 9 or 10 rasters, all coastal municipalities) ----
 # 1985 land cover of the new urban area, in fixed order (coastal ecosystems first, then the rest).
-# Codes from the Collection 10 legend; restinga, mangrove and salt flat (apicum) are classes
+# Codes from the Collection 9 and 10 legends; restinga, mangrove and salt flat (apicum) are classes
 # of their own there. Grassland (12) is not counted as a coastal ecosystem here, unlike the
 # paper's "Wetland and grassland" group (see national.aulinor_check).
 COASTAL = {

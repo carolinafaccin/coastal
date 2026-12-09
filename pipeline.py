@@ -4,8 +4,8 @@ Two analyses, each a step:
 
 - faccin2026: the paper (Faccin, Souza & Dalcin, 2026), from the AULINOR polygons, checked
   against the published numbers;
-- national: every Brazilian municipality facing the sea, from the MapBiomas Collection 10
-  rasters (transitions computed in Google Earth Engine and cached), with the AULINOR check.
+- national: every Brazilian municipality facing the sea, from the MapBiomas rasters (Collection 9,
+  as in the paper; transitions computed in Google Earth Engine and cached), with the AULINOR check.
 
     python pipeline.py                               # everything
     python pipeline.py --only faccin2026             # the paper: tables, validation, figures
@@ -13,6 +13,7 @@ Two analyses, each a step:
     python pipeline.py --only national docs --figures-only   # redraw figures, copy the README ones
     python pipeline.py --refresh-population          # download the IBGE population again
     python pipeline.py --only national --refresh-gee # query Earth Engine again
+    python pipeline.py --only national --collection 10   # the national mode with Collection 10
 
 Inputs come from sources_dir and outputs go to outputs_dir, both set in config/config.local.json
 (plus gee_project for the national mode).
@@ -30,7 +31,9 @@ sys.path.insert(0, str(Path(__file__).parent / "src"))
 from coastal import config, figures, landcover, metrics, national, population, style  # noqa: E402
 
 README_FIGURES = ["urban_timeline", "map_urban_expansion", "urban_growth", "land_replaced", "landcover_change", "map_landcover",
-                  "national_map", "national_top", "national_states"]
+                  "national_map", "national_top", "national_states", "national_regions", "national_states_maps"]
+# National tables published in docs/data/ (see docs/data/README.md)
+README_TABLES = ["coastal_municipalities", "coastal_states"]
 
 
 def run_tables(sources_dir, outputs_dir, aulinor, refresh):
@@ -93,14 +96,22 @@ def run_figures(outputs_dir, aulinor):
     print(f"figures written to {f}")
 
 
-def run_national(sources_dir, outputs_dir, refresh_gee=False, figures_only=False):
-    start, end = config.NATIONAL_START, config.NATIONAL_END
+def national_dir(outputs_dir, collection):
+    """Tables of the national mode; Collection 9 (the default) in tables/national/, others in a subfolder."""
     t = outputs_dir / "tables" / "national"
+    return t if collection == config.NATIONAL_COLLECTION else t / f"collection{collection}"
+
+
+def run_national(sources_dir, outputs_dir, collection, refresh_gee=False, figures_only=False):
+    start, end = config.NATIONAL_START, config.NATIONAL_END
+    t = national_dir(outputs_dir, collection)
     t.mkdir(parents=True, exist_ok=True)
     muns = national.municipalities(sources_dir)
+    ok = True
     if not figures_only:
-        cache = outputs_dir / "cache" / f"gee_transitions_c10_{start}_{end}.csv"
-        trans = national.fetch_transitions(muns, config.gee_project(), start, end, cache, refresh=refresh_gee)
+        cache = outputs_dir / "cache" / f"gee_transitions_c{collection}_{start}_{end}.csv"
+        trans = national.fetch_transitions(muns, config.gee_project(), start, end, cache, collection,
+                                           refresh=refresh_gee)
         summary = national.summarize(trans, muns, start, end)
         summary.round(4).to_csv(t / f"coastal_municipalities_{start}_{end}.csv", index=False, encoding="utf-8")
         coast = summary[summary["coastal"]]
@@ -113,24 +124,42 @@ def run_national(sources_dir, outputs_dir, refresh_gee=False, figures_only=False
               f"{tot[f'urban_{end}_km2']:.0f} km² (+{tot['growth_pct']:.0f}%), new urban {tot['new_urban_km2']:.0f} km², "
               f"of which coastal ecosystems {tot['coastal_ecosystems_km2']:.0f} km² ({tot['coastal_ecosystems_pct']:.0f}%)")
         print(check.round(1).to_string(index=False))
+        if collection == 9:
+            val = national.validate_aulinor(check)
+            val.round(2).to_csv(t / "aulinor_validation.csv", index=False, encoding="utf-8")
+            for _, r in val.iterrows():
+                print(f"  {'ok ' if r['ok'] else 'FAIL'} {r['area']}, {r['measure']}: paper {r['paper']:g}, "
+                      f"rasters {r['rasters']:.2f}")
+            ok = bool(val["ok"].all())
     summary = pd.read_csv(t / f"coastal_municipalities_{start}_{end}.csv", dtype={"cd_mun": str}, encoding="utf-8")
     by_state = pd.read_csv(t / f"coastal_states_{start}_{end}.csv", encoding="utf-8")
     style.setup()
     f = outputs_dir / "figures"
+    if collection != config.NATIONAL_COLLECTION:
+        f = f / f"collection{collection}"
+        f.mkdir(parents=True, exist_ok=True)
     states = gpd.read_file(sources_dir / national.MESH / "uf.gpkg")
-    states["geometry"] = states.geometry.simplify(2000)
-    figures.national_map(summary, muns, states, f / "national_map.png", start, end)
-    figures.national_top(summary, f / "national_top.png", start, end)
-    figures.national_states(by_state, f / "national_states.png", start, end)
+    states["geometry"] = states.geometry.simplify(500)
+    src = figures.national_source(collection)
+    figures.national_map(summary, muns, states, f / "national_map.png", start, end, source=src)
+    figures.national_top(summary, f / "national_top.png", start, end, source=src)
+    figures.national_states(by_state, f / "national_states.png", start, end, source=src)
+    figures.national_regions(summary, muns, states, f / "national_regions.png", start, end, source=src)
+    figures.national_states_maps(summary, muns, states, f / "national_states_maps.png", start, end, source=src)
     print(f"national figures written to {f}")
+    return ok
 
 
 def run_docs(outputs_dir):
-    dest = Path(__file__).parent / "docs" / "img"
-    dest.mkdir(parents=True, exist_ok=True)
+    docs = Path(__file__).parent / "docs"
+    (docs / "img").mkdir(parents=True, exist_ok=True)
     for name in README_FIGURES:
-        shutil.copy(outputs_dir / "figures" / f"{name}.png", dest / f"{name}.png")
-    print(f"copied {len(README_FIGURES)} figures to {dest}")
+        shutil.copy(outputs_dir / "figures" / f"{name}.png", docs / "img" / f"{name}.png")
+    (docs / "data").mkdir(exist_ok=True)
+    period = f"{config.NATIONAL_START}_{config.NATIONAL_END}"
+    for name in README_TABLES:
+        shutil.copy(outputs_dir / "tables" / "national" / f"{name}_{period}.csv", docs / "data" / f"{name}_{period}.csv")
+    print(f"copied {len(README_FIGURES)} figures to docs/img and {len(README_TABLES)} tables to docs/data")
 
 
 def main():
@@ -139,6 +168,8 @@ def main():
     p.add_argument("--figures-only", action="store_true", help="redraw the figures without recomputing the tables")
     p.add_argument("--refresh-population", action="store_true")
     p.add_argument("--refresh-gee", action="store_true", help="query Earth Engine again (national mode)")
+    p.add_argument("--collection", type=int, choices=sorted(national.ASSETS), default=config.NATIONAL_COLLECTION,
+                   help="MapBiomas collection for the national mode (default: %(default)s, the paper's)")
     args = p.parse_args()
     steps = args.only or ["faccin2026", "national", "docs"]
 
@@ -150,11 +181,12 @@ def main():
             ok = run_tables(sources_dir, outputs_dir, aulinor, args.refresh_population)
         run_figures(outputs_dir, aulinor)
     if "national" in steps:
-        run_national(sources_dir, outputs_dir, args.refresh_gee, args.figures_only)
+        ok = run_national(sources_dir, outputs_dir, args.collection, args.refresh_gee, args.figures_only) and ok
     if "docs" in steps:
         run_docs(outputs_dir)
     if not ok:
-        sys.exit("validation failed: computed values differ from the published ones (see tables/validation.csv)")
+        sys.exit("validation failed: computed values differ from the published ones "
+                 "(see tables/validation.csv and tables/national/aulinor_validation.csv)")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 {
   "sources_dir": "/path",
-  "outputs_dir": "/path"
+  "outputs_dir": "/path",
+  "gee_project": "your-earth-engine-cloud-project"
 }

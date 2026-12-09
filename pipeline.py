@@ -1,11 +1,21 @@
-"""COASTAL pipeline: MapBiomas polygons + IBGE census -> tables, spatial files and figures.
+"""COASTAL pipeline: MapBiomas land cover + IBGE census -> tables, spatial files and figures.
 
-    python pipeline.py                       # everything
-    python pipeline.py --only tables         # tables, spatial files and validation
-    python pipeline.py --only figures docs   # redraw figures and copy the README ones
-    python pipeline.py --refresh-population  # download the IBGE population again
+Two analyses, each a step:
 
-Inputs come from sources_dir and outputs go to outputs_dir, both set in config/config.local.json.
+- faccin2026: the paper (Faccin, Souza & Dalcin, 2026), from the AULINOR polygons, checked
+  against the published numbers;
+- national: every Brazilian municipality facing the sea, from the MapBiomas Collection 10
+  rasters (transitions computed in Google Earth Engine and cached), with the AULINOR check.
+
+    python pipeline.py                               # everything
+    python pipeline.py --only faccin2026             # the paper: tables, validation, figures
+    python pipeline.py --only national               # the national mode: tables and figures
+    python pipeline.py --only national docs --figures-only   # redraw figures, copy the README ones
+    python pipeline.py --refresh-population          # download the IBGE population again
+    python pipeline.py --only national --refresh-gee # query Earth Engine again
+
+Inputs come from sources_dir and outputs go to outputs_dir, both set in config/config.local.json
+(plus gee_project for the national mode).
 """
 import argparse
 import shutil
@@ -13,12 +23,14 @@ import sys
 from pathlib import Path
 
 import geopandas as gpd
+import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
-from coastal import config, figures, landcover, metrics, population, style  # noqa: E402
+from coastal import config, figures, landcover, metrics, national, population, style  # noqa: E402
 
-README_FIGURES = ["urban_timeline", "map_urban_expansion", "urban_growth", "land_replaced", "landcover_change", "map_landcover"]
+README_FIGURES = ["urban_timeline", "map_urban_expansion", "urban_growth", "land_replaced", "landcover_change", "map_landcover",
+                  "national_map", "national_top", "national_states"]
 
 
 def run_tables(sources_dir, outputs_dir, aulinor, refresh):
@@ -81,6 +93,38 @@ def run_figures(outputs_dir, aulinor):
     print(f"figures written to {f}")
 
 
+def run_national(sources_dir, outputs_dir, refresh_gee=False, figures_only=False):
+    start, end = config.NATIONAL_START, config.NATIONAL_END
+    t = outputs_dir / "tables" / "national"
+    t.mkdir(parents=True, exist_ok=True)
+    muns = national.municipalities(sources_dir)
+    if not figures_only:
+        cache = outputs_dir / "cache" / f"gee_transitions_c10_{start}_{end}.csv"
+        trans = national.fetch_transitions(muns, config.gee_project(), start, end, cache, refresh=refresh_gee)
+        summary = national.summarize(trans, muns, start, end)
+        summary.round(4).to_csv(t / f"coastal_municipalities_{start}_{end}.csv", index=False, encoding="utf-8")
+        coast = summary[summary["coastal"]]
+        by_state = national.totals(coast, "sigla_uf", start, end)
+        by_state.round(4).to_csv(t / f"coastal_states_{start}_{end}.csv", index=False, encoding="utf-8")
+        check = national.aulinor_check(trans, muns, start, end, outputs_dir / "tables")
+        check.round(2).to_csv(t / "aulinor_check.csv", index=False, encoding="utf-8")
+        tot = national.totals(coast.assign(all="coast"), "all", start, end).iloc[0]
+        print(f"national: {len(coast)} coastal municipalities, urban {tot[f'urban_{start}_km2']:.0f} -> "
+              f"{tot[f'urban_{end}_km2']:.0f} km² (+{tot['growth_pct']:.0f}%), new urban {tot['new_urban_km2']:.0f} km², "
+              f"of which coastal ecosystems {tot['coastal_ecosystems_km2']:.0f} km² ({tot['coastal_ecosystems_pct']:.0f}%)")
+        print(check.round(1).to_string(index=False))
+    summary = pd.read_csv(t / f"coastal_municipalities_{start}_{end}.csv", dtype={"cd_mun": str}, encoding="utf-8")
+    by_state = pd.read_csv(t / f"coastal_states_{start}_{end}.csv", encoding="utf-8")
+    style.setup()
+    f = outputs_dir / "figures"
+    states = gpd.read_file(sources_dir / national.MESH / "uf.gpkg")
+    states["geometry"] = states.geometry.simplify(2000)
+    figures.national_map(summary, muns, states, f / "national_map.png", start, end)
+    figures.national_top(summary, f / "national_top.png", start, end)
+    figures.national_states(by_state, f / "national_states.png", start, end)
+    print(f"national figures written to {f}")
+
+
 def run_docs(outputs_dir):
     dest = Path(__file__).parent / "docs" / "img"
     dest.mkdir(parents=True, exist_ok=True)
@@ -91,18 +135,22 @@ def run_docs(outputs_dir):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--only", nargs="+", choices=["tables", "figures", "docs"])
+    p.add_argument("--only", nargs="+", choices=["faccin2026", "national", "docs"])
+    p.add_argument("--figures-only", action="store_true", help="redraw the figures without recomputing the tables")
     p.add_argument("--refresh-population", action="store_true")
+    p.add_argument("--refresh-gee", action="store_true", help="query Earth Engine again (national mode)")
     args = p.parse_args()
-    steps = args.only or ["tables", "figures", "docs"]
+    steps = args.only or ["faccin2026", "national", "docs"]
 
     sources_dir, outputs_dir = config.load()
-    aulinor = config.aulinor_dir(sources_dir)
     ok = True
-    if "tables" in steps:
-        ok = run_tables(sources_dir, outputs_dir, aulinor, args.refresh_population)
-    if "figures" in steps:
+    if "faccin2026" in steps:
+        aulinor = config.aulinor_dir(sources_dir)
+        if not args.figures_only:
+            ok = run_tables(sources_dir, outputs_dir, aulinor, args.refresh_population)
         run_figures(outputs_dir, aulinor)
+    if "national" in steps:
+        run_national(sources_dir, outputs_dir, args.refresh_gee, args.figures_only)
     if "docs" in steps:
         run_docs(outputs_dir)
     if not ok:

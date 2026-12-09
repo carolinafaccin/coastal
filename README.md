@@ -4,9 +4,11 @@
 
 It rebuilds, in Python, the calculations behind the paper
 [*Padrões de transformação urbana e de uso e cobertura da terra no litoral norte: o caso de Osório, Tramandaí e Imbé*](https://seer.ufrgs.br/index.php/paraonde/article/view/150243)
-(Faccin, Souza & Dalcin, 2026) and checks them against the numbers the paper reports.
+(Faccin, Souza & Dalcin, 2026) and checks them against the numbers the paper reports. A **national mode** then asks the paper's question for the whole Brazilian coast: in the 280 municipalities facing the sea, how much of the land that became urban between 1985 and 2023 was beach, dune, restinga, mangrove, salt flat or wetland?
 
 ## Key results
+
+### The paper: Litoral Norte of Rio Grande do Sul
 
 The study area is **AULINOR**, the 20 municipalities of the Litoral Norte urban agglomeration.
 
@@ -15,7 +17,16 @@ The study area is **AULINOR**, the 20 municipalities of the Litoral Norte urban 
 - **Three growth patterns.** Osório has a dispersed, fragmented urban growth; Tramandaí, a major tourist center, shows continuous growth and densification; Imbé has rapid, seasonally driven growth that encroaches on dunes and coastal vegetation.
 - **Population followed.** Imbé's population multiplied 3.6 times between the 1991 and 2022 censuses (7,352 to 26,824); Tramandaí's grew 2.7 times.
 
+### National mode: the 280 municipalities facing the sea
+
+- **Coastal urban area doubled.** From 3,396 km² in 1985 to 6,933 km² in 2023 (+104%), with 3,546 km² of new urban land.
+- **423 km² of coastal ecosystems became urban land**, 12% of the new urban area: restinga 244 km², wetland 97 km², beach, dune and sand 78 km², salt flat (apicum) 3 km² and mangrove 2.5 km². The other 88% was farmland, pasture, mosaic of uses, forest and other cover.
+- **Restinga in the South and Southeast, dunes in the Northeast.** Half of the new urban area in the coastal municipalities of Paraná was coastal ecosystem in 1985, a third in São Paulo and a fifth in Santa Catarina, almost all of it restinga. In Piauí (23%) and Ceará (11%) it was mostly beach and dune. In Amapá (46%) it was wetland: Macapá alone built over 17 km² of it, the most of any municipality.
+- **Where it was most of the growth.** Among the municipalities with at least 5 km² of new urban land, coastal ecosystems were 72% of it in São João da Barra (RJ), 70% in Luís Correia (PI), 64% in Matinhos (PR), 58% in Guaratuba (PR), 57% in Balneário Barra do Sul (SC) and 56% in Bertioga (SP).
+
 ## Figures
+
+### The paper
 
 ![Line chart of urban area from 1985 to 2023 in Osório, Tramandaí and Imbé](docs/img/urban_timeline.png)
 
@@ -29,17 +40,32 @@ The study area is **AULINOR**, the 20 municipalities of the Litoral Norte urban 
 
 ![Land-cover maps of Osório, Tramandaí and Imbé in 1985 and 2023](docs/img/map_landcover.png)
 
+### National mode
+
+![Map of Brazil with the 280 municipalities facing the sea as circles sized by the coastal ecosystem area that became urban, largest in Macapá, Bertioga, Rio de Janeiro and the north coast of Santa Catarina](docs/img/national_map.png)
+
+![Stacked bars of the 20 municipalities that built the most over coastal ecosystems, led by Macapá (wetland), Bertioga and São Francisco do Sul (restinga) and Aquiraz (beach and dune)](docs/img/national_top.png)
+
+![Stacked bars of the share of the new urban area that was a coastal ecosystem in 1985 by state, from 12% on the whole coast to 50% in Paraná and 46% in Amapá](docs/img/national_states.png)
+
 ## How it works
 
 ```mermaid
 flowchart LR
     A["MapBiomas polygons<br/>9 years, 20 municipalities"] --> C
     B["IBGE census population<br/>SIDRA API"] --> C
-    C["pipeline.py"] --> D["tables (CSV)"]
+    H["MapBiomas Collection 10<br/>Earth Engine, 1985 → 2023"] --> N
+    I["IBGE municipal mesh 2024<br/>municipalities facing the sea"] --> N
+    C["pipeline.py<br/>faccin2026"] --> D["tables (CSV)"]
     C --> E["spatial (GPKG)"]
     C --> F["figures (PNG)"]
     C --> G["validation vs. the paper"]
+    N["pipeline.py<br/>national"] --> D
+    N --> F
+    N --> K["AULINOR check<br/>rasters vs. polygons"]
 ```
+
+**The paper (step `faccin2026`):**
 
 1. **Land cover.** One polygon file per year (1985, 1990, ..., 2023), dissolved by class and municipality. Areas are recomputed from the geometry (SIRGAS 2000 / UTM 22S) and the 15 MapBiomas classes are grouped into 9 groups.
 2. **Urban growth.** Urban area per municipality and year, absolute and relative change.
@@ -47,23 +73,37 @@ flowchart LR
 4. **Population.** Resident population from the 1991, 2000, 2010 and 2022 censuses, downloaded from IBGE's SIDRA API.
 5. **Validation.** The results are compared with the values published in the paper and with the original GIS workbook (see below).
 
+**National mode (step `national`):**
+
+1. **Municipalities.** The 280 that IBGE lists as facing the sea (2024 municipal mesh), plus the 9 AULINOR municipalities that do not, for the comparison with the paper.
+2. **Transitions.** For each municipality, Google Earth Engine sums the area of every pair of classes (1985 class, 2023 class) in the MapBiomas Collection 10 maps, at the native 30 m grid. Pixel areas are true areas on the ellipsoid, and pixels cut by a boundary count in proportion to the part inside. The result, a table of about 32,000 rows, is cached; nothing national is downloaded.
+3. **What the new urban land was.** New urban land is urban in 2023 and not in 1985. Its 1985 class is grouped into five coastal ecosystems (beach, dune and sand; restinga, wooded and herbaceous; mangrove; salt flat, the *apicum*; wetland) and other cover.
+4. **AULINOR check.** The same numbers for AULINOR, side by side with the paper and with the polygon reproduction (see Validation).
+
 ## Run it
 
 ```bash
 python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-cp config/config.local.json.example config/config.local.json # set sources_dir and outputs_dir
-python pipeline.py                               # tables + spatial + figures + README images
-python pipeline.py --only figures docs           # redraw figures only
+cp config/config.local.json.example config/config.local.json # set sources_dir, outputs_dir, gee_project
+earthengine authenticate                         # once, for the national mode
+python pipeline.py                               # both analyses + README images
+python pipeline.py --only faccin2026             # the paper: tables, validation, figures
+python pipeline.py --only national               # the national mode: tables and figures
+python pipeline.py --only national docs --figures-only   # redraw figures only
+python pipeline.py --only national --refresh-gee # query Earth Engine again
 pytest                                           # unit tests + validation against the paper
 ```
 
-`config/config.local.json` (gitignored) sets two folders:
+The first national run queries Earth Engine for 289 municipalities in batches of 10 (about half an hour) and caches the result; later runs take seconds.
+
+`config/config.local.json` (gitignored) sets:
 
 | Key | Purpose |
 |---|---|
-| `sources_dir` | Shared raw-data catalog. Reads the AULINOR polygons from `_projetos/aulinor/` and saves the IBGE download under `ibge/censo/populacao_municipal_sidra/t0/` |
-| `outputs_dir` | This project's outputs: `tables/`, `spatial/`, `figures/` |
+| `sources_dir` | Shared raw-data catalog. Reads the AULINOR polygons from `_projetos/aulinor/`, the IBGE municipal mesh from `ibge/malha_municipal/2024/t1/`, and saves the IBGE population download under `ibge/censo/populacao_municipal_sidra/t0/` |
+| `outputs_dir` | This project's outputs: `tables/`, `spatial/`, `figures/`, `cache/` |
+| `gee_project` | Google Earth Engine cloud project, for the national mode (not needed once the cache exists) |
 
 ## Outputs (`outputs_dir`)
 
@@ -77,6 +117,10 @@ pytest                                           # unit tests + validation again
 | `tables/qa_coverage.csv` | Classified vs. unclassified area per year |
 | `tables/validation.csv` | Computed vs. published values |
 | `spatial/aulinor_urban_expansion.gpkg` | Layers `urban_1985`, `urban_2023`, `urban_new` |
+| `tables/national/coastal_municipalities_1985_2023.csv` | National mode, one row per municipality: urban area in 1985 and 2023, new urban area by 1985 cover (km²), share of coastal ecosystems |
+| `tables/national/coastal_states_1985_2023.csv` | The same, summed by state |
+| `tables/national/aulinor_check.csv` | AULINOR: paper, polygons and rasters side by side |
+| `cache/gee_transitions_c10_1985_2023.csv` | Earth Engine result: km² by municipality, 1985 class and 2023 class (with a `.txt` noting the asset and date) |
 | `figures/*.png` | All figures (copied to `docs/img/` for this README) |
 
 ## Validation
@@ -94,28 +138,52 @@ pytest                                           # unit tests + validation again
 | Imbé population, 2022 / 1991 | 3.6x | 3.65x |
 | Urban area vs. the original GIS workbook, 172 municipality-years | n/a | max difference 0.014 km² |
 
+### National mode vs. the paper
+
+The national mode does not reproduce the paper's AULINOR numbers, and is not expected to: it reads a newer MapBiomas collection. The comparison (`tables/national/aulinor_check.csv`):
+
+| Check | Paper | Polygons (paper reproduction) | Rasters, Collection 10 |
+|---|---|---|---|
+| AULINOR urban area 1985 (km²) | 112 | 112.0 | 143.4 |
+| AULINOR urban area 2023 (km²) | 180 | 179.7 | 198.6 |
+| AULINOR urban growth | 60% | 60.4% | 38.4% |
+| Osório urban growth | 79% | 78.8% | 79.6% |
+| Tramandaí urban growth | 26.2% | 26.2% | 14.2% |
+| Imbé urban growth | 17.1% | 17.1% | 6.1% |
+| New urban area on beach, dune, restinga, wetland or grassland: AULINOR | 51% | 50.7% | 24.2% |
+| the same, Tramandaí | 85% | 85.0% | 85.2% |
+| the same, Imbé | 76% | 76.3% | 75.6% |
+
+- **2023 is close, 1985 is not.** Collection 10 maps 31 km² more urban land in AULINOR in 1985, almost all of it in the beach towns that were laid out before 1985: Palmares do Sul 10.6 km² against 3.5 in the polygons, Cidreira 11.8 against 6.0, Balneário Pinhal 11.4 against 6.2. With more urban land at the start, growth is lower (38% instead of 60%). Osório, inland, grows 79–80% in both.
+- **It is the collection, not raster against polygons.** The MapBiomas Collection 11 municipal statistics give almost the same 1985 urban area as Collection 10 (Palmares do Sul 10.7 km², Cidreira 11.9, Balneário Pinhal 11.6), and the paper's polygons were themselves vectorized from 30 m MapBiomas pixels of an earlier collection. Over the whole coast, Collection 11 gives 3,226 km² of urban land in 1985 and 6,638 km² in 2023, 4–5% below Collection 10.
+- **The land under the new urban area was also reclassified.** In the earlier collection, 21 km² of beach and dune became urban in AULINOR; in Collection 10, 0.4 km², with grassland and mosaic of uses in their place. Counting grassland, as the paper's "wetland and grassland" group did, Tramandaí and Imbé still match (85% and 76%); AULINOR as a whole does not (24% against 51%).
+
 ## Notes on the data
 
 - **Source:** MapBiomas annual land use and land cover, 1985–2023, clipped to the AULINOR municipalities and vectorized in a GIS beforehand. The pipeline starts from those polygons, not from the original rasters.
 - **Unclassified land.** The yearly polygon files leave 0.4% to 2% of the municipal area without a class (for example, pixels not observed by the satellite). It is reported in `qa_coverage.csv`, not filled. Because of it, about 6% of the new urban area (3.8 km²) cannot be traced to a 1985 class and is left out of the "what was replaced" shares.
 - **Leftover polygons.** Six of the nine yearly files carry polygons without a class or without a municipality, a by-product of the GIS dissolve. They are dropped on load; none can be urban.
 - **Regional population.** The 20 AULINOR municipalities grew 27.0% between 2010 and 2022. The paper reports 25.8% for its region, probably a different municipality set, so that value is not part of the validation.
+- **National mode, source.** MapBiomas Collection 10, Earth Engine asset `projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_coverage_v2`, bands `classification_1985` and `classification_2023`. The public GeoTIFF downloads of the collection were not reachable when this mode was written (December 2026), so the sums run in Earth Engine. Municipal boundaries are simplified to about 5 m before the query.
+- **National mode, what counts as a coastal ecosystem.** Beach, dune and sand (class 23), wooded and herbaceous restinga (49, 50), mangrove (5), salt flat or *apicum* (32) and wetland (11). Grassland (12) is left out, unlike the paper's "wetland and grassland" group, because in the national map it is mostly inland grassland; the municipal table still reports it (`of_which_grassland_km2`). Counting it would raise the national share from 12% to 13%, but AULINOR's from 9% to 24%.
+- **National mode, municipalities.** The 280 include the "Lagoa dos Patos" operational area (RS), which IBGE lists with the municipalities and which has no urban land. Fernando de Noronha (PE) is outside the MapBiomas map of Brazil and has no data. In Florianópolis, Vitória, Governador Celso Ramos and Palhoça, 8–18% of the municipal area (bays inside the boundary) is outside the classified area. Land that was urban in 1985 and not in 2023 (9 km² on the whole coast) is reported apart, as `urban_lost_km2`.
 
 ## Repository layout
 
 ```
-pipeline.py            orchestrator (tables, figures, docs)
+pipeline.py            orchestrator (steps faccin2026, national, docs)
 src/coastal/
   config.py            paths from config/config.local.json
   classes.py           MapBiomas classes, groups and brand colors
   landcover.py         load the polygons
   metrics.py           urban growth, replaced land, QA, validation
+  national.py          national mode: Earth Engine transitions, municipal table, AULINOR check
   population.py        IBGE SIDRA download
   figures.py           figures
   style.py             figure style: source line and repository name
   brand.py             visual identity (colors, palettes, Source Code Pro, layout); copied
                        from the author's brand repository, do not edit here
-tests/                 synthetic unit tests + validation against the paper
+tests/                 synthetic unit tests (paper and national mode) + validation against the paper
 assets/fonts/          Source Code Pro (SIL OFL)
 ```
 
@@ -123,7 +191,7 @@ assets/fonts/          Source Code Pro (SIL OFL)
 
 Paper: Faccin, C. R.; Souza, J. L.; Dalcin, G. K. (2026). *Padrões de transformação urbana e de uso e cobertura da terra no litoral norte: o caso de Osório, Tramandaí e Imbé.* Para Onde!?, UFRGS.
 
-Data: [MapBiomas](https://mapbiomas.org/) and [IBGE](https://www.ibge.gov.br/). Figures use the Source Code Pro typeface (SIL Open Font License).
+Data: [MapBiomas](https://mapbiomas.org/) (land use and land cover, Collection 10 for the national mode) and [IBGE](https://www.ibge.gov.br/) (census population, 2024 municipal mesh and the list of municipalities facing the sea). Figures use the Source Code Pro typeface (SIL Open Font License).
 
 ## License
 

@@ -48,10 +48,10 @@ def fetch(sources_dir, names, refresh=False):
         if refresh or not path.exists():
             r = requests.get(url, headers=HEADERS, timeout=120)
             r.raise_for_status()
-            path.write_text(json.dumps(r.json(), ensure_ascii=False))
+            path.write_text(json.dumps(r.json(), ensure_ascii=False), encoding="utf-8")
             manifest.append({"arquivo": path.name, "tabela": table, "periodos": periods,
                              "baixado_em": date.today().isoformat(), "url": url})
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
         for res in data[0]["resultados"]:
             for s in res["series"]:
                 code = s["localidade"]["id"]

@@ -11,7 +11,7 @@ pytestmark = pytest.mark.skipif(not CFG.exists(), reason="config/config.local.js
 
 @pytest.fixture(scope="module")
 def data():
-    sources_dir = __import__("pathlib").Path(json.loads(CFG.read_text())["sources_dir"])
+    sources_dir = __import__("pathlib").Path(json.loads(CFG.read_text(encoding="utf-8"))["sources_dir"])
     aulinor = config.aulinor_dir(sources_dir)
     lc = landcover.load_landcover(aulinor)
     bnd = landcover.load_boundaries(aulinor)

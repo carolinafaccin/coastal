@@ -40,3 +40,20 @@ GROUPS = {
 
 # Ecosystems that protect the coast and are hard to recover once built over
 SENSITIVE = ["Wetland and grassland", "Restinga", "Beach and dune"]
+
+
+# ---- National mode (MapBiomas Collection 10 rasters, all coastal municipalities) ----
+# 1985 land cover of the new urban area, in fixed order (coastal ecosystems first, then the rest).
+# Codes from the Collection 10 legend; restinga, mangrove and salt flat (apicum) are classes
+# of their own there. Grassland (12) is not counted as a coastal ecosystem here, unlike the
+# paper's "Wetland and grassland" group (see national.aulinor_check).
+COASTAL = {
+    "Beach, dune and sand": ([23], b.YELLOW),
+    "Restinga": ([49, 50], b.SAGE),
+    "Mangrove": ([5], b.SAGE_DARK),
+    "Salt flat (apicum)": ([32], b.OCRE[1]),
+    "Wetland": ([11], b.SAGE_LIGHT),
+}
+OTHER_COVER = ("Other cover", b.OTHER)
+# 0: outside the classified area; 27: not observed by the satellite in that year.
+UNOBSERVED = [0, 27]

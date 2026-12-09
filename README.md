@@ -195,7 +195,6 @@ src/coastal/
                        from the author's brand repository, do not edit here
 tests/                 synthetic unit tests (paper and national mode) + validation against the paper
 docs/img/, docs/data/  README figures; national tables and their data dictionary
-assets/fonts/          Source Code Pro (SIL OFL)
 ```
 
 ## Credits

@@ -3,15 +3,14 @@ repository's source line and its own header layout (positions as figure fraction
 the figures here were laid out with)."""
 from . import brand
 from .brand import *  # noqa: F401,F403  colors, data palettes, helpers
-from .config import ROOT
 
 SOURCE = "Source: MapBiomas land use and land cover 1985–2023; own calculations."
 REPO = "github.com/carolinafaccin/coastal"
 
 
 def setup():
-    """Register the bundled fonts (OFL) and set the matplotlib defaults."""
-    brand.setup(ROOT / "assets" / "fonts")
+    """Set the fonts (Source Code Pro, if installed) and the matplotlib defaults."""
+    brand.setup()
 
 
 def header(fig, title, subtitle=None, top=0.965):

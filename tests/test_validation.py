@@ -46,7 +46,7 @@ def test_national_rasters_reproduce_the_paper():
     cfg = json.loads(CFG.read_text(encoding="utf-8"))
     sources_dir, outputs_dir = (__import__("pathlib").Path(cfg[k]) for k in ("sources_dir", "outputs_dir"))
     start, end = config.NATIONAL_START, config.NATIONAL_END
-    cache = outputs_dir / "cache" / f"gee_transitions_c{config.NATIONAL_COLLECTION}_{start}_{end}.csv"
+    cache = outputs_dir / "cache" / f"gee_transitions_c{config.PAPER_COLLECTION}_{start}_{end}.csv"
     if not cache.exists():
         pytest.skip("no Earth Engine cache")
     trans = pd.read_csv(cache, dtype={"cd_mun": str}, encoding="utf-8")

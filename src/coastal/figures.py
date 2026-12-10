@@ -493,3 +493,78 @@ def national_states_maps(summary, muns, states, out, start=1985, end=2023, min_k
                  f"of the state's new urban area. Each state at its own scale.")
     style.footer(fig, source)
     style.save(fig, out)
+
+
+# ---- Case studies ----------------------------------------------------------------------------
+
+def _case_palette():
+    from matplotlib.colors import ListedColormap
+    from . import cases
+    colors = {cases.OUTSIDE: "white", cases.LAND: style.LAND, cases.WATER: style.GREY, cases.URBAN_BEFORE: style.RUST,
+              cases.NEW_OTHER: style.PEACH, cases.NEW_UNOBSERVED: style.PEACH}
+    colors.update({code: COVER[name] for name, code in cases.NEW.items()})
+    return ListedColormap([colors.get(i, "white") for i in range(max(colors) + 1)]), max(colors)
+
+
+def _case_axes(ax, r, muns, cd, half_w=None, half_h=None):
+    """Draw one case raster; returns its half width and height in degrees (for a common scale)."""
+    import numpy as np
+    cmap, vmax = _case_palette()
+    codes = r["codes"]
+    h, w = codes.shape
+    x0, y0, sx, sy = float(r["x0"]), float(r["y0"]), float(r["sx"]), float(r["sy"])
+    ext = [x0, x0 + w * sx, y0 + h * sy, y0]
+    ax.imshow(codes, cmap=cmap, vmin=0, vmax=vmax, extent=ext, interpolation="nearest")
+    muns[muns["cd_mun"] == cd].boundary.plot(ax=ax, color=style.INK, linewidth=0.6)
+    cx, cy = (ext[0] + ext[1]) / 2, (ext[2] + ext[3]) / 2
+    lat = np.cos(np.radians(cy))
+    hw = half_w or (ext[1] - ext[0]) / 2
+    hh = half_h or (ext[3] - ext[2]) / 2
+    ax.set_xlim(cx - hw, cx + hw)
+    ax.set_ylim(cy - hh, cy + hh)
+    ax.set_aspect(1 / lat)
+    ax.axis("off")
+    # scale bar
+    span_km = 2 * hw * 111.32 * lat
+    km = next(k for k in (20, 10, 5, 2, 1) if k <= span_km / 4)
+    xs, ys = cx - hw * 0.94, cy - hh * 0.94
+    ax.plot([xs, xs + km / (111.32 * lat)], [ys, ys], color=style.INK, lw=2, solid_capstyle="butt")
+    ax.text(xs + km / (111.32 * lat) / 2, ys + hh * 0.025, f"{km} km", ha="center", va="bottom", fontsize=8,
+            color=style.INK)
+    return (ext[1] - ext[0]) / 2, (ext[3] - ext[2]) / 2
+
+
+def case_map(rasters, rows, muns, case, out, start=1985, end=2023, source=NATIONAL_SOURCE):
+    """Urban land in `start` and new urban land by `end`, colored by its `start` cover, in one or two municipalities."""
+    n = len(rasters)
+    fig, axes = plt.subplots(1, n, figsize=(10.5, 9.2) if n == 1 else (12.5, 8.6), squeeze=False)
+    fig.subplots_adjust(left=0.03, right=0.97, top=0.8 if n == 1 else 0.78, bottom=0.15, wspace=0.05)
+    if n == 1:
+        _case_axes(axes[0, 0], rasters[0], muns, case["codes"][0])
+    else:
+        import numpy as np
+        sizes = [(_r["codes"].shape[1] * float(_r["sx"]) / 2, _r["codes"].shape[0] * abs(float(_r["sy"])) / 2)
+                 for _r in rasters]
+        hw, hh = max(s[0] for s in sizes), max(s[1] for s in sizes)
+        for ax, r, row, cd in zip(axes[0], rasters, rows, case["codes"]):
+            _case_axes(ax, r, muns, cd, hw, hh)
+            ax.set_title(f"{row['nm_mun']} ({row['sigla_uf']}): {row['coastal_ecosystems_km2']:.1f} km², "
+                         f"{row['coastal_ecosystems_pct']:.0f}% of {row['new_urban_km2']:.0f} km²",
+                         loc="left", fontsize=9.5, fontweight="semibold", color=style.INK)
+    handles = [Patch(facecolor=style.RUST, label=f"Urban in {start}")]
+    handles += [Patch(facecolor=COVER[name], label=f"New urban, was {name.lower()}") for name in COASTAL]
+    handles += [Patch(facecolor=style.PEACH, label="New urban, was other cover"),
+                Patch(facecolor=style.GREY, label="Water")]
+    fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 0.045), ncol=4, fontsize=8.5,
+               handlelength=1.1, handleheight=1.1, columnspacing=1.4)
+    if n == 1:
+        r = rows[0]
+        sub = (f"Urban land in {start} and the land that became urban by {end}, by what it was in {start}.\n"
+               f"{r['coastal_ecosystems_km2']:.1f} km² of coastal ecosystem became urban, {r['coastal_ecosystems_pct']:.0f}% "
+               f"of {r['new_urban_km2']:.0f} km² of new urban land in the municipality. Line: municipal boundary.")
+    else:
+        sub = (f"Urban land in {start} and the land that became urban by {end}, by what it was in {start}.\n"
+               "Titles: coastal ecosystem that became urban and its share of the new urban land. Same scale.")
+    style.header(fig, case["title"], sub)
+    style.footer(fig, source)
+    style.save(fig, out)

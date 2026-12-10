@@ -4,8 +4,10 @@ Two analyses, each a step:
 
 - faccin2026: the paper (Faccin, Souza & Dalcin, 2026), from the AULINOR polygons, checked
   against the published numbers;
-- national: every Brazilian municipality facing the sea, from the MapBiomas rasters (Collection 9,
-  as in the paper; transitions computed in Google Earth Engine and cached), with the AULINOR check.
+- national: every Brazilian municipality facing the sea, from the MapBiomas Collection 10 rasters
+  (transitions computed in Google Earth Engine and cached); the same with Collection 9, the paper's,
+  checks the AULINOR numbers against the paper;
+- cases: maps of selected municipalities, pixel by pixel, of what the new urban land was in 1985.
 
     python pipeline.py                               # everything
     python pipeline.py --only faccin2026             # the paper: tables, validation, figures
@@ -13,7 +15,8 @@ Two analyses, each a step:
     python pipeline.py --only national docs --figures-only   # redraw figures, copy the README ones
     python pipeline.py --refresh-population          # download the IBGE population again
     python pipeline.py --only national --refresh-gee # query Earth Engine again
-    python pipeline.py --only national --collection 10   # the national mode with Collection 10
+    python pipeline.py --only national --collection 9    # only one collection
+    python pipeline.py --only cases docs             # case-study maps and docs/cases.md
 
 Inputs come from sources_dir and outputs go to outputs_dir, both set in config/config.local.json
 (plus gee_project for the national mode).
@@ -28,7 +31,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
-from coastal import config, figures, landcover, metrics, national, population, style  # noqa: E402
+from coastal import cases, config, figures, landcover, metrics, national, population, style  # noqa: E402
 
 README_FIGURES = ["urban_timeline", "map_urban_expansion", "urban_growth", "land_replaced", "landcover_change", "map_landcover",
                   "national_map", "national_top", "national_states", "national_regions", "national_states_maps"]
@@ -97,7 +100,7 @@ def run_figures(outputs_dir, aulinor):
 
 
 def national_dir(outputs_dir, collection):
-    """Tables of the national mode; Collection 9 (the default) in tables/national/, others in a subfolder."""
+    """Tables of the national mode; the main collection in tables/national/, others in a subfolder."""
     t = outputs_dir / "tables" / "national"
     return t if collection == config.NATIONAL_COLLECTION else t / f"collection{collection}"
 
@@ -124,7 +127,7 @@ def run_national(sources_dir, outputs_dir, collection, refresh_gee=False, figure
               f"{tot[f'urban_{end}_km2']:.0f} km² (+{tot['growth_pct']:.0f}%), new urban {tot['new_urban_km2']:.0f} km², "
               f"of which coastal ecosystems {tot['coastal_ecosystems_km2']:.0f} km² ({tot['coastal_ecosystems_pct']:.0f}%)")
         print(check.round(1).to_string(index=False))
-        if collection == 9:
+        if collection == config.PAPER_COLLECTION:
             val = national.validate_aulinor(check)
             val.round(2).to_csv(t / "aulinor_validation.csv", index=False, encoding="utf-8")
             for _, r in val.iterrows():
@@ -150,6 +153,25 @@ def run_national(sources_dir, outputs_dir, collection, refresh_gee=False, figure
     return ok
 
 
+def run_cases(sources_dir, outputs_dir, refresh_gee=False):
+    collection = config.NATIONAL_COLLECTION
+    muns = national.municipalities(sources_dir)
+    f = outputs_dir / "figures" / "cases"
+    f.mkdir(parents=True, exist_ok=True)
+    style.setup()
+    src = figures.national_source(collection)
+    rasters = {}
+    for cd in cases.all_codes():
+        rasters[cd] = cases.fetch(muns, cd, config.gee_project(), collection, outputs_dir / "cache" / "cases",
+                                  config.NATIONAL_START, config.NATIONAL_END, refresh=refresh_gee)
+    summary = pd.read_csv(outputs_dir / "tables" / "national" / f"coastal_municipalities_{config.NATIONAL_START}_"
+                          f"{config.NATIONAL_END}.csv", dtype={"cd_mun": str}, encoding="utf-8").set_index("cd_mun")
+    for case in cases.CASES:
+        figures.case_map([rasters[cd] for cd in case["codes"]], [summary.loc[cd] for cd in case["codes"]],
+                         muns, case, f / f"{case['slug']}.png", source=src)
+    print(f"case-study maps written to {f}")
+
+
 def run_docs(outputs_dir):
     docs = Path(__file__).parent / "docs"
     (docs / "img").mkdir(parents=True, exist_ok=True)
@@ -159,19 +181,33 @@ def run_docs(outputs_dir):
     period = f"{config.NATIONAL_START}_{config.NATIONAL_END}"
     for name in README_TABLES:
         shutil.copy(outputs_dir / "tables" / "national" / f"{name}_{period}.csv", docs / "data" / f"{name}_{period}.csv")
+    paper = outputs_dir / "tables" / "national" / f"collection{config.PAPER_COLLECTION}" / f"coastal_municipalities_{period}.csv"
+    if paper.exists():
+        shutil.copy(paper, docs / "data" / f"coastal_municipalities_{period}_collection{config.PAPER_COLLECTION}.csv")
     print(f"copied {len(README_FIGURES)} figures to docs/img and {len(README_TABLES)} tables to docs/data")
+    shots = outputs_dir / "figures" / "cases"
+    if shots.exists():
+        (docs / "img" / "cases").mkdir(exist_ok=True)
+        for case in cases.CASES:
+            shutil.copy(shots / f"{case['slug']}.png", docs / "img" / "cases" / f"{case['slug']}.png")
+        t = outputs_dir / "tables" / "national"
+        main = pd.read_csv(t / f"coastal_municipalities_{period}.csv", dtype={"cd_mun": str}, encoding="utf-8")
+        old = pd.read_csv(paper, dtype={"cd_mun": str}, encoding="utf-8")
+        cases.write_page(main, old, docs / "cases.md", config.NATIONAL_COLLECTION, config.PAPER_COLLECTION)
+        print(f"copied {len(cases.CASES)} case-study maps and wrote docs/cases.md")
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--only", nargs="+", choices=["faccin2026", "national", "docs"])
+    p.add_argument("--only", nargs="+", choices=["faccin2026", "national", "cases", "docs"])
     p.add_argument("--figures-only", action="store_true", help="redraw the figures without recomputing the tables")
     p.add_argument("--refresh-population", action="store_true")
     p.add_argument("--refresh-gee", action="store_true", help="query Earth Engine again (national mode)")
-    p.add_argument("--collection", type=int, choices=sorted(national.ASSETS), default=config.NATIONAL_COLLECTION,
-                   help="MapBiomas collection for the national mode (default: %(default)s, the paper's)")
+    p.add_argument("--collection", type=int, choices=sorted(national.ASSETS),
+                   help=f"run the national mode with one MapBiomas collection only (default: {config.NATIONAL_COLLECTION}, "
+                        f"then {config.PAPER_COLLECTION} to check the paper)")
     args = p.parse_args()
-    steps = args.only or ["faccin2026", "national", "docs"]
+    steps = args.only or ["faccin2026", "national", "cases", "docs"]
 
     sources_dir, outputs_dir = config.load()
     ok = True
@@ -181,7 +217,10 @@ def main():
             ok = run_tables(sources_dir, outputs_dir, aulinor, args.refresh_population)
         run_figures(outputs_dir, aulinor)
     if "national" in steps:
-        ok = run_national(sources_dir, outputs_dir, args.collection, args.refresh_gee, args.figures_only) and ok
+        for c in ([args.collection] if args.collection else [config.NATIONAL_COLLECTION, config.PAPER_COLLECTION]):
+            ok = run_national(sources_dir, outputs_dir, c, args.refresh_gee, args.figures_only) and ok
+    if "cases" in steps:
+        run_cases(sources_dir, outputs_dir, args.refresh_gee)
     if "docs" in steps:
         run_docs(outputs_dir)
     if not ok:

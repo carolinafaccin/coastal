@@ -2,7 +2,7 @@
 
 For each municipality, the MapBiomas land-cover transitions between two years (km² from each
 class in the start year to each class in the end year) are computed in Google Earth Engine from
-the MapBiomas annual maps (30 m; Collection 9 by default, the one the paper used), so nothing
+the MapBiomas annual maps (30 m; Collection 10 by default, Collection 9 for the paper), so nothing
 national has to be downloaded. The query result is cached in outputs_dir/cache/ and everything else (tables, the AULINOR check, figures) is
 computed locally from it.
 

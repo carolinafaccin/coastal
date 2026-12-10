@@ -1,9 +1,9 @@
 {
-  "conjuntos": {
+  "datasets": {
     "base": {
-      "padrao": true,
-      "descricao": "paper reproduction (AULINOR polygons, census population) and national mode (municipal boundaries, coastal list)",
-      "ler": [
+      "default": true,
+      "description": "paper reproduction (AULINOR polygons, census population) and national mode (municipal boundaries, coastal list)",
+      "read": [
         "sources/_projetos/aulinor/mapbiomas/aulinor_mapbiomas_shp",
         "sources/_projetos/aulinor/mapbiomas/aulinor_analise_mapbiomas_final.xlsx",
         "sources/_projetos/aulinor/limites",
@@ -13,7 +13,7 @@
         "sources/ibge/malha_municipal/2024/t1/uf.gpkg",
         "outputs/coastal"
       ],
-      "escrever": [
+      "write": [
         "outputs/coastal",
         "sources/ibge/censo/populacao_municipal_sidra"
       ]
